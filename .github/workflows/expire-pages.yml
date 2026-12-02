@@ -1,0 +1,50 @@
+name: Lock expired pages
+
+# Runs every night at 00:05 India time. Any protected page whose access date
+# has passed has its encrypted content removed, so only the
+# "This link has expired" screen is left - even if someone changes their clock.
+on:
+  schedule:
+    - cron: '35 18 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  lock:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Remove content from expired pages
+        run: |
+          python3 - <<'PY'
+          import json, re, pathlib, datetime
+          pat = re.compile(r'(<script id="niit-payload" type="application/json">)(.*?)(</script>)', re.S)
+          now = datetime.datetime.now(datetime.timezone.utc)
+          changed = []
+          for f in pathlib.Path('.').rglob('*.htm*'):
+              if '.git' in f.parts:
+                  continue
+              text = f.read_text(encoding='utf-8', errors='ignore')
+              m = pat.search(text)
+              if not m:
+                  continue
+              p = json.loads(m.group(2))
+              if p.get('expired'):
+                  continue
+              if now > datetime.datetime.fromisoformat(p['exp']):
+                  p.update(expired=True, ct='', iv='', salt='')
+                  text = text[:m.start(2)] + json.dumps(p) + text[m.end(2):]
+                  f.write_text(text, encoding='utf-8')
+                  changed.append(str(f))
+          print('Locked:\n' + '\n'.join(changed) if changed else 'Nothing expired today')
+          PY
+
+      - name: Save changes
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || (git commit -m "Lock expired pages" && git push)
