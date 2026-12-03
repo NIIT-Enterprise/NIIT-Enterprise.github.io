@@ -1,8 +1,9 @@
 name: Lock expired pages
 
-# Runs every night at 00:05 India time. Any protected page whose access date
-# has passed has its encrypted content removed, so only the
-# "This link has expired" screen is left - even if someone changes their clock.
+# Runs every night at 00:05 India time. For any protected page whose access date
+# has passed, the client password is removed for good, so clients only see
+# "This link has expired" - even if someone changes their clock.
+# The NIIT team access code keeps working.
 on:
   schedule:
     - cron: '35 18 * * *'
@@ -35,7 +36,9 @@ jobs:
               if p.get('expired'):
                   continue
               if now > datetime.datetime.fromisoformat(p['exp']):
-                  p.update(expired=True, ct='', iv='', salt='')
+                  # Remove the client's key only. The NIIT team code keeps working.
+                  p.pop('c', None)
+                  p['expired'] = True
                   text = text[:m.start(2)] + json.dumps(p) + text[m.end(2):]
                   f.write_text(text, encoding='utf-8')
                   changed.append(str(f))
